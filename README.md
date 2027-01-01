@@ -166,7 +166,7 @@ copy /Y build\bin\x64\Release\VobloxV2Core.dll ..\..\bin\VobloxV2Core.dll
 Скрипт: `scripts/VoxelWars_78884249003161.lua`, placeId `78884249003161`.
 Порт rage-чита Rocore на движок VoxelWars (`ReplicatedStorage.Voxel`: `GunRecoil`, `Ballistics`, `HitPredict`).
 
-- **ESP:** рамка, HP-бар, имя + дистанция, линия к цели, точка головы; боты оранжевые, игроки красные.
+- **ESP:** рамка, HP-бар, имя + дистанция, линия к цели, точка головы; боты оранжевые, игроки красные; видны все, включая только что респавненных (spawn-protection их не скрывает).
 - **Aimbot:** `Q` — переключить, `V` (удерживать) — ближайшая по 3D-дистанции видимая цель, мгновенный снап камеры (`Smooth = 1.0`), предсказание скорости и пинга.
 - **Silent aim / rage:** хуки `GunRecoil.spreadDir`, `Ballistics.trace`, `HitPredict.fly` — направление выстрела перенаправляется в ближайшую видимую цель; без разброса (`NoSpread`).
 - **Проверка стен:** `WallCheck = true` — `workspace:Raycast` с игнором прозрачных/декоративных частей и аксессуаров; непрозрачная геометрия карты блокирует выстрел даже при `CanCollide = false`.

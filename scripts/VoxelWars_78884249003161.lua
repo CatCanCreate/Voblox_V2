@@ -209,8 +209,6 @@ end
 
 local function isEnemyPlayer(p)
     if p == LP then return false end
-    local ch = p.Character
-    if ch and (ch:GetAttribute("Protected") == true or ch:GetAttribute("DownBody") == true) then return false end
     if Ffa then return true end
     if not CFG.TeamCheck then return true end
     local tm = playerTeam(p)
@@ -220,7 +218,6 @@ end
 
 local function isEnemyBot(m)
     if not (CFG.IncludeBots and m:IsA("Model") and alive(m)) then return false end
-    if m:GetAttribute("Protected") == true or m:GetAttribute("DownBody") == true or m:GetAttribute("Alive") == false then return false end
     if Ffa then return true end
     if not CFG.TeamCheck then return true end
     local bt = botTeam(m)
