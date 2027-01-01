@@ -143,18 +143,47 @@ bool WriteAll(SOCKET s, const void* data, size_t size)
     return true;
 }
 
-bool PortReady()
+bool PortReady(int timeoutMs = 20)
 {
     if (!g_socketReady)
         return false;
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == INVALID_SOCKET)
         return false;
+
+    // Never block the UI thread on a dead localhost port: non-blocking connect + short select().
+    u_long nonBlock = 1;
+    ioctlsocket(s, FIONBIO, &nonBlock);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(6969);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const bool ok = connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    int rc = connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    bool ok = false;
+    if (rc == 0)
+    {
+        ok = true;
+    }
+    else
+    {
+        const int err = WSAGetLastError();
+        if (err == WSAEWOULDBLOCK || err == WSAEINPROGRESS)
+        {
+            fd_set writeSet;
+            FD_ZERO(&writeSet);
+            FD_SET(s, &writeSet);
+            timeval tv{};
+            tv.tv_sec = 0;
+            tv.tv_usec = timeoutMs * 1000;
+            if (select(0, nullptr, &writeSet, nullptr, &tv) > 0 && FD_ISSET(s, &writeSet))
+            {
+                int soError = 0;
+                int soLen = sizeof(soError);
+                if (getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soError), &soLen) == 0)
+                    ok = (soError == 0);
+            }
+        }
+    }
     closesocket(s);
     return ok;
 }
@@ -278,8 +307,13 @@ std::wstring Utf8ToWide(const std::string& s)
 
 void SetLabel(HWND label, const std::wstring& text)
 {
-    if (label)
-        SetWindowTextW(label, text.c_str());
+    if (!label)
+        return;
+    wchar_t current[1024]{};
+    const int len = GetWindowTextW(label, current, 1024);
+    if (len >= 0 && std::wstring(current, static_cast<size_t>(len)) == text)
+        return;
+    SetWindowTextW(label, text.c_str());
 }
 
 bool ReadToken(std::vector<char>& token)
