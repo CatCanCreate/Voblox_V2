@@ -15,6 +15,7 @@ local CFG = {
     Prediction = true,
     BulletSpeed = 1200,
     WallCheck = true,
+    IgnoreWalls = true,
     SilentAim = true,
     SilentAimFov = 360,
     NoSpread = true,
@@ -364,7 +365,7 @@ local function blocksSight(inst)
 end
 
 local function visibleTarget(part, model, origin)
-    if not CFG.WallCheck then return true end
+    if CFG.IgnoreWalls or not CFG.WallCheck then return true end
     origin = origin or Cam.CFrame.Position
     local targetPos = part.Position
     local dir = targetPos - origin
@@ -542,7 +543,8 @@ local function installSilentAim()
         end
         local ballistics = balNode and require(balNode)
         if CFG.NoSpread and ballistics and type(ballistics.spread) == "function" then
-            local origSpread = hookfunction(ballistics.spread, function(cframe, max, rng)
+            local origSpread
+            origSpread = hookfunction(ballistics.spread, function(cframe, max, rng)
                 if CFG.NoSpread or CFG.SilentAim then
                     return cframe.LookVector
                 end
@@ -550,6 +552,25 @@ local function installSilentAim()
             end)
             if type(origSpread) == "function" then
                 log("no-spread hook installed (Ballistics.spread -> LookVector)")
+            end
+        end
+        if ballistics and type(ballistics.passthrough) == "function" then
+            local origPass
+            origPass = hookfunction(ballistics.passthrough, function(options)
+                local basePass = origPass(options)
+                return function(raycastResult)
+                    if basePass(raycastResult) then return true end
+                    if not CFG.IgnoreWalls then return false end
+                    local inst = raycastResult and raycastResult.Instance
+                    if not inst then return true end
+                    local parent = inst.Parent
+                    local hum = parent and parent:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.Health > 0 then return false end
+                    return true
+                end
+            end)
+            if type(origPass) == "function" then
+                log("wallbang hook installed (Ballistics.passthrough ignores walls)")
             end
         end
     end)
@@ -563,4 +584,4 @@ GameLoaded = true
 makeUi()
 refreshPlayers()
 RunService:BindToRenderStep("VobloxRocore", Enum.RenderPriority.Camera.Value + 1, onRender)
-log("loaded: RightShift=ESP, V/RMB=aimbot, F=FOV, silent aim=" .. tostring(CFG.SilentAim) .. ", no-spread=" .. tostring(CFG.NoSpread) .. ", TEAM/FFA auto")
+log("loaded: RightShift=ESP, V/RMB=aimbot, F=FOV, silent aim=" .. tostring(CFG.SilentAim) .. ", no-spread=" .. tostring(CFG.NoSpread) .. ", ignore-walls=" .. tostring(CFG.IgnoreWalls) .. ", TEAM/FFA auto")
