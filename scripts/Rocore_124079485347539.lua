@@ -8,27 +8,40 @@ local CFG = {
     Aimbot = true,
     AimKey = Enum.KeyCode.V,
     UseRmb = true,
-    Fov = 80,
-    Smooth = 0.5,
+    Fov = 110,
+    Smooth = 1.0,
     MaxDist = 2500,
     TeamCheck = true,
     Prediction = true,
     BulletSpeed = 1200,
     WallCheck = false,
+    SilentAim = true,
+    SilentAimFov = 360,
+    NoSpread = true,
     ShowFov = true,
     AimPart = "Head",
     ForceFfa = false,
 }
+
+local Genv = (type(getgenv) == "function" and getgenv()) or _G
+if Genv.__VobloxRxStop then pcall(Genv.__VobloxRxStop) end
+local Stopped = false
+Genv.__VobloxRxStop = function() Stopped = true end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 local Cam = workspace.CurrentCamera
+for _, container in ipairs({ game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }) do
+    local old = container and container:FindFirstChild("VobloxRX")
+    if old then pcall(function() old:Destroy() end) end
+end
 
 local espOn = CFG.ESP
 local aimHeld = false
 local showFov = CFG.ShowFov
+local silentLogged = false
 local Widgets = {}
 local TargetMap = {}
 local NameMap = {}
@@ -345,6 +358,37 @@ local function visibleTarget(part, model)
     return true
 end
 
+local function aimPointOf(t, camPos)
+    local part = t.part
+    local p = part.Position + Vector3.new(0, part.Name == "Head" and 0.1 or 0.6, 0)
+    if CFG.Prediction then
+        local vel = part.AssemblyLinearVelocity
+        if vel.Magnitude < 0.01 and t.root then vel = t.root.AssemblyLinearVelocity end
+        local dist = (p - camPos).Magnitude
+        p = p + vel * (dist / math.max(CFG.BulletSpeed, 100))
+    end
+    return p
+end
+
+local function pickSilentTarget(targets)
+    if not Cam then return nil end
+    local vp = Cam.ViewportSize
+    local limit = CFG.SilentAimFov
+    local fovPx = fovRadiusPx() * (limit / math.max(CFG.Fov, 1))
+    local best, bestD = nil, math.huge
+    for _, t in ipairs(targets) do
+        if t.dist <= CFG.MaxDist and visibleTarget(t.part, t.model) then
+            local p, on = Cam:WorldToViewportPoint(t.part.Position)
+            if p.Z > 0 and (limit >= 360 or screenDist(t.part) <= fovPx) then
+                local dx, dy = p.X - vp.X * 0.5, p.Y - vp.Y * 0.5
+                local d = math.sqrt(dx * dx + dy * dy)
+                if d < bestD then best, bestD = t, d end
+            end
+        end
+    end
+    return best
+end
+
 local function pickTarget(targets, vp, fovPx)
     local best, bestD = nil, math.huge
     local function consider(t)
@@ -379,14 +423,7 @@ local function aimAt(t, dt)
     AimTarget = t
     AimTargetPart = t.part
     local camPos = Cam.CFrame.Position
-    local part = t.part
-    local targetPos = part.Position + Vector3.new(0, part.Name == "Head" and 0.1 or 0.6, 0)
-    if CFG.Prediction then
-        local vel = part.AssemblyLinearVelocity
-        local dist = (targetPos - camPos).Magnitude
-        local lead = dist / math.max(CFG.BulletSpeed, 100)
-        targetPos = targetPos + vel * lead
-    end
+    local targetPos = aimPointOf(t, camPos)
     local goal = CFrame.lookAt(camPos, targetPos)
     local smooth = math.clamp(CFG.Smooth, 0, 1)
     if smooth >= 0.999 then
@@ -398,6 +435,7 @@ local function aimAt(t, dt)
 end
 
 local function onRender(dt)
+    if Stopped then return end
     if Cam ~= workspace.CurrentCamera then Cam = workspace.CurrentCamera end
     if not Cam or not Stat then return end
     local targets = getTargets()
@@ -448,8 +486,66 @@ UIS.InputEnded:Connect(function(input, gp)
     if input.KeyCode == CFG.AimKey then aimHeld = false end
 end)
 
+local function installSilentAim()
+    if not CFG.SilentAim then return false end
+    if type(hookfunction) ~= "function" then
+        log("silent aim: hookfunction unavailable")
+        return false
+    end
+    local ok, err = pcall(function()
+        local RS = game:GetService("ReplicatedStorage")
+        local node = RS:FindFirstChild("RocoreRuntime")
+        for part in string.gmatch("Features.Weapon.Client.WeaponControlService", "[^%.]+") do
+            node = node and node:FindFirstChild(part)
+        end
+        local WCS = node and require(node)
+        if not WCS or type(WCS.muzzleCFrame) ~= "function" then
+            error("WeaponControlService.muzzleCFrame not found")
+        end
+        local origFn = nil
+        local wrapper = function(session)
+            local cf = origFn(session)
+            if not cf then return cf end
+            if not CFG.SilentAim or not Cam then return cf end
+            if not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return cf end
+            local targets = getTargets()
+            local t = pickSilentTarget(targets)
+            if not t then return cf end
+            local pos = aimPointOf(t, cf.Position)
+            if not silentLogged then
+                silentLogged = true
+                log("silent aim active on", t.name)
+            end
+            return CFrame.lookAt(cf.Position, pos)
+        end
+        origFn = hookfunction(WCS.muzzleCFrame, wrapper)
+        if type(origFn) ~= "function" then error("hookfunction returned nil") end
+        log("silent aim hook installed (muzzleCFrame -> target)")
+        local balNode = RS:FindFirstChild("RocoreRuntime")
+        for part in string.gmatch("Features.Weapon.Shared.Ballistics", "[^%.]+") do
+            balNode = balNode and balNode:FindFirstChild(part)
+        end
+        local ballistics = balNode and require(balNode)
+        if CFG.NoSpread and ballistics and type(ballistics.spread) == "function" then
+            local origSpread = hookfunction(ballistics.spread, function(cframe, max, rng)
+                if CFG.NoSpread or CFG.SilentAim then
+                    return cframe.LookVector
+                end
+                return origSpread(cframe, max, rng)
+            end)
+            if type(origSpread) == "function" then
+                log("no-spread hook installed (Ballistics.spread -> LookVector)")
+            end
+        end
+    end)
+    if not ok then log("silent aim install failed:", tostring(err)) end
+    return ok
+end
+
+installSilentAim()
+
 GameLoaded = true
 makeUi()
 refreshPlayers()
 RunService:BindToRenderStep("VobloxRocore", Enum.RenderPriority.Camera.Value + 1, onRender)
-log("loaded: RightShift=ESP, V/RMB=aimbot, F=FOV circle, TEAM/FFA auto")
+log("loaded: RightShift=ESP, V/RMB=aimbot, F=FOV, silent aim=" .. tostring(CFG.SilentAim) .. ", no-spread=" .. tostring(CFG.NoSpread) .. ", TEAM/FFA auto")
