@@ -1,670 +1,661 @@
-CFG={}
-CFG.ESP=true
-CFG.Aimbot=true
-CFG.IncludeBots=true
-CFG.TeamCheck=true
-CFG.Fov=180
-CFG.MaxDist=4000
-CFG.Smooth=0.16
-CFG.MaxStep=8
-CFG.Prediction=true
-CFG.LeadFlight=true
-PN={"Head","UpperTorso","LowerTorso"}
-ColP=Color3.fromRGB(255,70,70)
-ColB=Color3.fromRGB(255,160,0)
-CFG.Engage=0.05
-CFG.RampTime=0.12
-CFG.Key=Enum.KeyCode.Q
-CFG.EspKey=Enum.KeyCode.RightShift
-CFG.Mouse=Enum.UserInputType.MouseButton2
-Players=game:GetService("Players")
-RunService=game:GetService("RunService")
-UIS=game:GetService("UserInputService")
-Stats=game:GetService("Stats")
-CS=game:GetService("CollectionService")
-TNames={}
-CoreGui=nil
-pcall(function() CoreGui=game:GetService("CoreGui") end)
-LP=Players.LocalPlayer
-Cam=workspace.CurrentCamera
-Locked=false
-EspOn=true
-Targets={}
-Widgets={}
-FovRing=nil
-SavedCF=nil
-Dbg=0
-Sticky=nil
-FirstSeen=0
-Ramp=0
-function alive(m)
- local h=m and m:FindFirstChildOfClass("Humanoid")
- return h and h.Health>0
-end
-function getPart(m)
- local h=m and m:FindFirstChild("Head")
- if h and h:IsA("BasePart") then return h end
- return m and m:FindFirstChild("UpperTorso")
-end
-function isEnemy(p)
- if p==LP then return false end
- if CFG.TeamCheck and (p.Team==nil or LP.Team==nil or p.Team==LP.Team) then return false end
- return p.Character
-end
-function addOne(t,p)
- local ch=isEnemy(p)
- if ch and alive(ch) then t[#t+1]={model=ch,name=p.Name} end
-end
-function addPlayers(t)
- for _,p in Players:GetPlayers() do addOne(t,p) end
-end
-function fillTeams()
- for _,t in ipairs(game:GetService("Teams"):GetChildren()) do TNames[t.Name]=true end
-end
-function colorTeam(v)
- local l=v.Name:lower()
- if l:find("red") then return "Reds" end
- if l:find("blue") then return "Blues" end
-end
-function attrVal(v,names)
- local s=tostring(v)
- if names[s] then return s end
- if typeof(v)=="BrickColor" then return colorTeam(v) end
-end
-function attrTeam(o,names)
- if not o then return end
- for k,v in pairs(o:GetAttributes()) do
-  local r=attrVal(v,names)
-  if r then return r end
- end
-end
-function tagVal(t,names)
- if names[t] then return t end
- local l=t:lower()
- if l:find("red") then return "Reds" end
- if l:find("blue") then return "Blues" end
-end
-function tagTeam(o,names)
- if not o then return end
- for _,t in ipairs(CS:GetTags(o)) do
-  local r=tagVal(t,names)
-  if r then return r end
- end
-end
-function objTeam(o)
- return attrTeam(o,TNames) or tagTeam(o,TNames)
-end
-function botTeam(m)
- local h=m:FindFirstChildOfClass("Humanoid")
- return objTeam(m) or objTeam(h)
-end
-function enemyTeam(bt)
- return bt and LP.Team and bt~=LP.Team.Name
-end
-function botEnemy(m)
- return m:IsA("Model") and alive(m) and enemyTeam(botTeam(m))
-end
-function addBotOne(t,m)
- if botEnemy(m) then t[#t+1]={model=m,name=m.Name,isBot=true} end
-end
-function addBots(t)
- local br=workspace:FindFirstChild("BotRigs")
- if not br then return end
- for _,m in br:GetChildren() do addBotOne(t,m) end
-end
-function collect()
- local t={}
- addPlayers(t)
- if CFG.IncludeBots then addBots(t) end
- return t
-end
-function newRP()
- local rp=RaycastParams.new()
- rp.FilterType=Enum.RaycastFilterType.Exclude
- return rp
-end
-function rayParams(model)
- local rp=newRP()
- rp.FilterDescendantsInstances={model,LP.Character,Cam}
- return rp
-end
-function rayHit(o,d,model)
- return workspace:Raycast(o,d.Unit*d.Magnitude,rayParams(model))
-end
-function visible(o,d,model)
- local dist=d.Magnitude
- if dist<1 then return true end
- local hit=rayHit(o,d,model)
- return not hit or hit.Distance>=dist-1
-end
-function los(part,model)
- local o=Cam.CFrame.Position
- return visible(o,part.Position-o,model)
-end
-function centerDist(sp)
- local vp=Cam.ViewportSize
- return (Vector2.new(sp.X,sp.Y)-Vector2.new(vp.X/2,vp.Y/2)).Magnitude
-end
-function screenDist(part)
- local sp,on=Cam:WorldToViewportPoint(part.Position)
- if not on or sp.Z<=0 then return nil end
- return centerDist(sp)
-end
-function fovOk(d,bd)
- return d and d<CFG.Fov and d<bd
-end
-function partList(m)
- local a={}
- for _,n in ipairs(PN) do
-  local p=m:FindFirstChild(n)
-  if p then a[#a+1]=p end
- end
- return a
-end
-function seated(m)
- local h=m and m:FindFirstChildOfClass("Humanoid")
- return h and h.Sit
-end
-function checkPart(m,p,bd)
- local d=screenDist(p)
- if not fovOk(d,bd) then return end
- if seated(m) or los(p,m) then return d end
-end
-function visPart(t,bd)
- for _,p in ipairs(partList(t.model)) do
-  local d=checkPart(t.model,p,bd)
-  if d then return p,d end
- end
-end
-function pickTarget()
- local best,bd=nil,math.huge
- for _,t in Targets do
-  local p,d=visPart(t,bd)
-  if p then best=t bd=d t.aimPart=p end
- end
- return best
-end
-function getAimPart(t)
- if t.aimPart and t.aimPart.Parent then return t.aimPart end
- return getPart(t.model)
-end
-function normPing(p)
- if p<=0 then return 0.05 end
- if p>1 then p=p/1000 end
- return math.min(p,0.25)
-end
-function getPing()
- local ok,p=pcall(LP.GetNetworkPing,LP)
- if ok and p then return normPing(p) end
- return 0.05
-end
-function aimPos(part)
- if not CFG.Prediction then return part.Position end
- return part.Position+part.AssemblyLinearVelocity*getPing()
-end
-function leadTime(p,o)
- local dt=getPing()+(p.Position-o).Magnitude/3250
- return math.min(dt,0.3)
-end
-function leadPos(p,o)
- if not CFG.Prediction then return p.Position end
- return p.Position+p.AssemblyLinearVelocity*leadTime(p,o)
-end
-function aimVec(part)
- return CFrame.lookAt(Cam.CFrame.Position,aimPos(part))
-end
-function aimFactor(ang)
- return CFG.Smooth
-end
-function aimAngle(want)
- local a=Cam.CFrame.LookVector
- local b=want.LookVector
- return math.acos(math.clamp(a:Dot(b),-1,1))
-end
-function applyAim(w)
- Cam.CFrame=Cam.CFrame:Lerp(w,aimFactor(aimAngle(w)))
-end
-function turnTo(part)
- local w=aimVec(part)
- if aimAngle(w)>0.003 then applyAim(w) end
-end
-function aiming()
- return Locked
-end
-function aimAt(t)
- local part=getPart(t.model)
- if part then turnTo(part) end
-end
-function aimStep(dt)
- if not aiming() then return end
- local t=pickTarget()
- if t then aimAt(t) end
-end
-function mkBox()
- local b=Instance.new("Frame")
- b.BackgroundTransparency=1
- b.BorderSizePixel=0
- b.Visible=false
- b.Parent=Gui
- return b
-end
-function mkStroke(b)
- local s=Instance.new("UIStroke")
- s.Color=Color3.fromRGB(255,70,70)
- s.Thickness=1.5
- s.Parent=b
- return s
-end
-function styleLabel(l)
- l.TextColor3=Color3.fromRGB(255,255,255)
- l.TextStrokeTransparency=0.4
-end
-function fontLabel(l)
- l.Font=Enum.Font.SourceSansBold
- l.TextSize=14
-end
-function mkLabel()
- local l=Instance.new("TextLabel")
- l.BackgroundTransparency=1
- l.Visible=false
- l.Parent=Gui
- return l
-end
-function newFrame()
- local f=Instance.new("Frame")
- f.BorderSizePixel=0
- f.Visible=false
- f.Parent=Gui
- return f
-end
-function mkHp()
- local g=newFrame()
- g.BackgroundColor3=Color3.fromRGB(25,25,25)
- g.BackgroundTransparency=0.25
- return g
-end
-function mkHpFill()
- local f=newFrame()
- f.BackgroundColor3=Color3.fromRGB(0,230,80)
- return f
-end
-function addBox(w)
- w.box=mkBox()
- w.stroke=mkStroke(w.box)
-end
-function addHp(w)
- w.hpBg=mkHp()
- w.hpFill=mkHpFill()
-end
-function addLabel(w)
- w.label=mkLabel()
- styleLabel(w.label)
- fontLabel(w.label)
-end
-function makeBox(k)
- local w={}
- addBox(w)
- addHp(w)
- addLabel(w)
- Widgets[k]=w
- return w
-end
-function hideW(t)
- local w=Widgets[t.name]
- if w then setVis(w,false) end
-end
-function headPos(part)
- local hd=part.Parent and part.Parent:FindFirstChild("Head")
- return hd and hd.Position or part.Position
-end
-function topPt(b)
- return Cam:WorldToViewportPoint(b+Vector3.new(0,0.5,0))
-end
-function botPt(b)
- return Cam:WorldToViewportPoint(b-Vector3.new(0,2.8,0))
-end
-function boxCoords(part)
- local b=headPos(part)
- local tp,b1=topPt(b)
- local bp,b2=botPt(b)
- if b1 and b2 and tp.Z>0 and bp.Z>0 then return tp,bp end
-end
-function onScreen(tp,wd,h)
- local vp=Cam.ViewportSize
- return tp.X>-wd and tp.X<vp.X+wd and tp.Y>-h and tp.Y<vp.Y+h
-end
-function setVis(w,vis)
- w.box.Visible=vis
- w.label.Visible=vis
- w.hpBg.Visible=vis
- w.hpFill.Visible=vis
-end
-function putPos(b,tp,wd)
- b.Position=UDim2.new(0,tp.X-wd/2,0,tp.Y)
-end
-function putSize(b,wd,h)
- b.Size=UDim2.new(0,wd,0,h)
-end
-function putBox(w,tp,wd,h)
- putPos(w.box,tp,wd)
- putSize(w.box,wd,h)
-end
-function putLPos(l,tp)
- l.Position=UDim2.new(0,tp.X-100,0,tp.Y-20)
-end
-function putLSize(l)
- l.Size=UDim2.new(0,200,0,18)
-end
-function putLabel(w,tp)
- putLPos(w.label,tp)
- putLSize(w.label)
-end
-function drawBox(w,tp,wd,h)
- putBox(w,tp,wd,h)
- putLabel(w,tp)
-end
-function placeBox(w,tp,wd,h)
- local v=onScreen(tp,wd,h)
- setVis(w,v)
- if v then drawBox(w,tp,wd,h) end
- return v
-end
-function distTo(p)
- return (p.Position-Cam.CFrame.Position).Magnitude
-end
-function labelText(t,hp,d)
- return t.name.." "..d.."m"
-end
-function setLabel(w,t,hp,part)
- local d=math.floor(distTo(part)+0.5)
- w.label.Text=labelText(t,hp,d)
-end
-function styleW(w,t)
- local c=ColP
- if t.isBot then c=ColB end
- w.stroke.Color=c
- w.label.TextColor3=c
-end
-function getWidget(t)
- local w=Widgets[t.name]
- if not w then w=makeBox(t.name) end
- styleW(w,t)
- return w
-end
-function boxH(tp,bp)
- return math.abs(bp.Y-tp.Y)
-end
-function boxW(h)
- return math.clamp(h*0.45,12,220)
-end
-function hpRatio(hp)
- return math.clamp(hp.Health/math.max(hp.MaxHealth,1),0,1)
-end
-function setBar(f,x,y,h)
- f.Position=UDim2.new(0,x,0,y)
- f.Size=UDim2.new(0,4,0,h)
-end
-function drawHpFill(w,x,tp,h,hp)
- local fh=h*hpRatio(hp)
- setBar(w.hpFill,x,tp.Y+h-fh,fh)
- w.hpFill.Visible=fh>0
-end
-function drawHp(w,tp,wd,h,hp)
- local x=tp.X-wd/2-8
- setBar(w.hpBg,x,tp.Y,h)
- drawHpFill(w,x,tp,h,hp)
-end
-function finishBox(w,t,hp,part,tp,wd,h)
- if placeBox(w,tp,wd,h) then
-  setLabel(w,t,hp,part)
-  drawHp(w,tp,wd,h,hp)
- end
-end
-function drawOn(t,hp,part,tp,bp)
- local w=getWidget(t)
- local h=boxH(tp,bp)
- finishBox(w,t,hp,part,tp,boxW(h),h)
-end
-function drawW(t,hp,part)
- local tp,bp=boxCoords(part)
- if tp then drawOn(t,hp,part,tp,bp) else hideW(t) end
-end
-function espHp(m)
- return m:FindFirstChildOfClass("Humanoid")
-end
-function espOne(t)
- local hp=espHp(t.model)
- local p=getPart(t.model)
- if hp and p then drawW(t,hp,p) end
-end
-function hideAll()
- for _,w in Widgets do setVis(w,false) end
-end
-function espUpdate()
- hideAll()
- for _,t in Targets do espOne(t) end
-end
-function onInput(i,gp)
- if gp then return end
- if i.KeyCode==CFG.Key then Locked=not Locked end
- if i.KeyCode==CFG.EspKey then EspOn=not EspOn end
-end
-function updateCam()
- if Cam~=workspace.CurrentCamera then Cam=workspace.CurrentCamera end
-end
-function espActive()
- return CFG.ESP and EspOn and Gui
-end
-function drawAll()
- Targets=collect()
- if espActive() then espUpdate() else hideAll() end
-end
-function ringShape()
- local c=Instance.new("UICorner")
- c.CornerRadius=UDim.new(0.5,0)
- c.Parent=FovRing
-end
-function styleStroke(s)
- s.Thickness=1.5
- s.Color=Color3.fromRGB(255,255,255)
-end
-function ringStroke()
- local s=Instance.new("UIStroke")
- styleStroke(s)
- s.Parent=FovRing
-end
-function newRing()
- FovRing=Instance.new("Frame")
- FovRing.BackgroundTransparency=1
- FovRing.Parent=Gui
-end
-function makeFov()
- newRing()
- ringShape()
- ringStroke()
-end
-function sizeFov()
- local d=CFG.Fov*2
- FovRing.Size=UDim2.fromOffset(d,d)
-end
-function posFov()
- FovRing.Position=UDim2.new(0.5,0,0.5,0)
- FovRing.AnchorPoint=Vector2.new(0.5,0.5)
-end
-function updateFov()
- if not FovRing then return end
- FovRing.Visible=Locked
- if Locked then sizeFov() posFov() end
-end
-function doAim(dt)
- if CFG.Aimbot then aimStep(dt) end
-end
-function stepFrame(dt)
- drawAll()
- updateFov()
- doAim(dt)
-end
-function onFrame(dt)
- updateCam()
- if not Cam then return end
- stepFrame(dt)
-end
+-- Voblox VoxelWars cheat (placeId 78884249003161)
+-- Port of the Rocore rage cheat: ESP + nearest-target aimbot + silent aim + no-spread + wall check + TEAM/FFA auto
+-- Keys: RightShift = ESP, Q = aimbot toggle, V (hold) = aimbot, F = FOV circle
+
+local CFG = {
+    ESP = true,
+    ESPKey = Enum.KeyCode.RightShift,
+    Aimbot = true,
+    AimKey = Enum.KeyCode.Q,
+    HoldAimKey = Enum.KeyCode.V,
+    UseRmb = false,
+    Fov = 180,
+    Smooth = 1.0,
+    MaxDist = 4000,
+    TeamCheck = true,
+    Prediction = true,
+    BulletSpeed = 3250,
+    WallCheck = true,
+    SilentAim = true,
+    NoSpread = true,
+    ShowFov = true,
+    AimPart = "Head",
+    ForceFfa = false,
+    IncludeBots = true,
+    FovKey = Enum.KeyCode.F,
+}
+
+local Genv = (type(getgenv) == "function" and getgenv()) or _G
+if Genv.__VobloxVWStop then pcall(Genv.__VobloxVWStop) end
+local Stopped = false
+Genv.__VobloxVWStop = function() Stopped = true end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local CS = game:GetService("CollectionService")
+local Teams = game:GetService("Teams")
+local LP = Players.LocalPlayer
+local Cam = workspace.CurrentCamera
+
+for _, container in ipairs({ game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }) do
+    for _, name in ipairs({ "VobloxVW", "VW" }) do
+        local old = container and container:FindFirstChild(name)
+        if old then pcall(function() old:Destroy() end) end
+    end
+end
+
+local ESPOn = CFG.ESP
+local AimToggle = false
+local ShowFov = CFG.ShowFov
+local Targets = {}
+local Widgets = {}
+local FovRing = nil
+local Gui = nil
+local StatusLabel = nil
+local LastOrigin = nil
+local SilentLogged = false
+local CurrentTarget = nil
+local Ffa = false
+local MyTeam = nil
+
+local PN = { "Head", "UpperTorso", "LowerTorso" }
+local ColEnemy = Color3.fromRGB(255, 70, 70)
+local ColBot = Color3.fromRGB(255, 160, 0)
+local ColLine = Color3.fromRGB(255, 90, 90)
+
+local function log(...)
+    print("[VW]", ...)
+end
+
+local function alive(model)
+    local h = model and model:FindFirstChildOfClass("Humanoid")
+    return h ~= nil and h.Health > 0
+end
+
+local function getPart(model)
+    for _, name in ipairs(PN) do
+        local p = model and model:FindFirstChild(name)
+        if p and p:IsA("BasePart") then return p end
+    end
+    return nil
+end
+
+local function normTeam(v)
+    if v == nil then return nil end
+    local s = tostring(v):lower()
+    if s:find("red") then return "red" end
+    if s:find("blue") then return "blue" end
+    return s
+end
+
+local function teamFromValue(v)
+    if typeof(v) == "BrickColor" then return normTeam(v.Name) end
+    if type(v) == "string" then
+        local n = normTeam(v)
+        if n == "red" or n == "blue" then return n end
+    end
+    return nil
+end
+
+local function objTeam(o)
+    if not o then return nil end
+    local ok, attrs = pcall(function() return o:GetAttributes() end)
+    if ok and attrs then
+        for _, v in pairs(attrs) do
+            local t = teamFromValue(v)
+            if t then return t end
+        end
+    end
+    local ok2, tags = pcall(function() return CS:GetTags(o) end)
+    if ok2 and tags then
+        for _, t in ipairs(tags) do
+            local r = teamFromValue(t)
+            if r then return r end
+        end
+    end
+    return nil
+end
+
+local function playerTeam(p)
+    return normTeam(p.Team and p.Team.Name) or normTeam(p.TeamColor)
+end
+
+local function botTeam(m)
+    local h = m:FindFirstChildOfClass("Humanoid")
+    return objTeam(m) or objTeam(h)
+end
+
+local function getPing()
+    local ok, p = pcall(LP.GetNetworkPing, LP)
+    if not ok or not p then return 0.05 end
+    if p <= 0 then return 0.05 end
+    if p > 1 then p = p / 1000 end
+    return math.min(p, 0.25)
+end
+
+local function blocksSight(inst)
+    if not inst then return false end
+    if CS:HasTag(inst, "NoCollide") then return false end
+    if CS:HasTag(inst, "Solid") then
+        return not CS:HasTag(inst, "Pierce")
+    end
+    if inst.Name == "HumanoidRootPart" then return false end
+    local parent = inst.Parent
+    if parent ~= nil and parent:IsA("Accoutrement") then return false end
+    if inst.Transparency >= 1 then return false end
+    -- VoxelWars map geometry can be CanCollide=false; opaque map parts still block sight.
+    return true
+end
+
+local function visible(origin, part, model)
+    if not CFG.WallCheck then return true end
+    local dir = part.Position - origin
+    local dist = dir.Magnitude
+    if dist < 1 then return true end
+    local unit = dir / dist
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.IgnoreWater = true
+    rp.FilterDescendantsInstances = { model, LP.Character, Cam }
+    local pos = origin
+    local remaining = dist
+    for _ = 1, 16 do
+        local hit = workspace:Raycast(pos, unit * remaining, rp)
+        if not hit or not hit.Instance then return true end
+        if blocksSight(hit.Instance) then
+            return (hit.Distance or remaining) >= remaining - 0.75
+        end
+        local filt = rp.FilterDescendantsInstances
+        table.insert(filt, hit.Instance)
+        rp.FilterDescendantsInstances = filt
+        local step = ((hit.Position or pos) - pos).Magnitude + 0.05
+        if step >= remaining then return true end
+        pos = (hit.Position or pos) + unit * 0.05
+        remaining -= step
+    end
+    return true
+end
+
+local function getVisiblePart(model, origin)
+    for _, name in ipairs(PN) do
+        local p = model:FindFirstChild(name)
+        if p and p:IsA("BasePart") then
+            if visible(origin, p, model) then return p end
+        end
+    end
+    return nil
+end
+
+local function updateTeamState()
+    local seen = {}
+    local function note(t)
+        if t then seen[t] = true end
+    end
+    for _, p in ipairs(Players:GetPlayers()) do note(playerTeam(p)) end
+    if CFG.IncludeBots then
+        local br = workspace:FindFirstChild("BotRigs")
+        if br then
+            for _, m in ipairs(br:GetChildren()) do
+                if m:IsA("Model") and alive(m) then note(botTeam(m)) end
+            end
+        end
+    end
+    local distinct = 0
+    for _ in pairs(seen) do distinct += 1 end
+    MyTeam = (LP.Team and not LP.Neutral) and normTeam(LP.Team.Name) or normTeam(LP.TeamColor)
+    Ffa = CFG.ForceFfa or distinct < 2 or MyTeam == nil
+end
+
+local function isEnemyPlayer(p)
+    if p == LP then return false end
+    local ch = p.Character
+    if ch and (ch:GetAttribute("Protected") == true or ch:GetAttribute("DownBody") == true) then return false end
+    if Ffa then return true end
+    if not CFG.TeamCheck then return true end
+    local tm = playerTeam(p)
+    if not tm or not MyTeam then return false end
+    return tm ~= MyTeam
+end
+
+local function isEnemyBot(m)
+    if not (CFG.IncludeBots and m:IsA("Model") and alive(m)) then return false end
+    if m:GetAttribute("Protected") == true or m:GetAttribute("DownBody") == true or m:GetAttribute("Alive") == false then return false end
+    if Ffa then return true end
+    if not CFG.TeamCheck then return true end
+    local bt = botTeam(m)
+    if not bt or not MyTeam then return false end
+    return bt ~= MyTeam
+end
+
+local function buildTargets()
+    local origin = Cam and Cam.CFrame.Position or Vector3.zero
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if isEnemyPlayer(p) and p.Character and alive(p.Character) then
+            local part = getPart(p.Character)
+            if part then
+                list[#list + 1] = {
+                    model = p.Character,
+                    part = part,
+                    name = (p.DisplayName ~= "" and p.DisplayName) or p.Name,
+                    isBot = false,
+                    dist = (part.Position - origin).Magnitude,
+                }
+            end
+        end
+    end
+    if CFG.IncludeBots then
+        local br = workspace:FindFirstChild("BotRigs")
+        if br then
+            for _, m in ipairs(br:GetChildren()) do
+                if isEnemyBot(m) then
+                    local part = getPart(m)
+                    if part then
+                        list[#list + 1] = {
+                            model = m,
+                            part = part,
+                            name = m.Name,
+                            isBot = true,
+                            dist = (part.Position - origin).Magnitude,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return list
+end
+
+local function aimPointOf(t, origin)
+    local part = t.part
+    local p = part.Position
+    if CFG.Prediction then
+        local vel = part.AssemblyLinearVelocity
+        if vel.Magnitude < 0.01 then
+            local root = t.model:FindFirstChild("HumanoidRootPart")
+            if root then vel = root.AssemblyLinearVelocity end
+        end
+        local dist = (p - origin).Magnitude
+        local lead = math.min(getPing() + dist / math.max(CFG.BulletSpeed, 100), 0.3)
+        p = p + vel * lead
+    end
+    return p
+end
+
+-- Always choose the nearest visible target by 3D distance.
+local function pickNearestTarget(origin)
+    if not Cam then return nil end
+    origin = origin or Cam.CFrame.Position
+    if #Targets == 0 then Targets = buildTargets() end
+    local best, bestD = nil, math.huge
+    for _, t in ipairs(Targets) do
+        if t.model and t.model.Parent and alive(t.model) then
+            local parts = t.isBot and t.part or getPart(t.model)
+            if parts then
+                local d = (parts.Position - origin).Magnitude
+                if d <= CFG.MaxDist and d < bestD then
+                    local vp = getVisiblePart(t.model, origin)
+                    if vp then
+                        best, bestD = t, d
+                        t.part = vp
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- ---------------- ESP / GUI ----------------
+local function mkBox()
+    local b = Instance.new("Frame")
+    b.BackgroundTransparency = 1
+    b.BorderSizePixel = 0
+    b.Visible = false
+    b.Parent = Gui
+    return b
+end
+
+local function mkLabel()
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Visible = false
+    l.Font = Enum.Font.SourceSansBold
+    l.TextSize = 14
+    l.TextColor3 = Color3.fromRGB(255, 255, 255)
+    l.TextStrokeTransparency = 0.4
+    l.Parent = Gui
+    return l
+end
+
+local function mkRect()
+    local f = Instance.new("Frame")
+    f.BorderSizePixel = 0
+    f.Visible = false
+    f.Parent = Gui
+    return f
+end
+
+local function addWidget(model)
+    local w = {}
+    w.box = mkBox()
+    w.stroke = Instance.new("UIStroke")
+    w.stroke.Thickness = 1.5
+    w.stroke.Parent = w.box
+    w.hpBg = mkRect()
+    w.hpBg.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    w.hpBg.BackgroundTransparency = 0.25
+    w.hpFill = mkRect()
+    w.hpFill.BackgroundColor3 = Color3.fromRGB(0, 230, 80)
+    w.label = mkLabel()
+    w.head = mkRect()
+    w.head.Size = UDim2.fromOffset(4, 4)
+    w.head.BackgroundColor3 = Color3.fromRGB(255, 70, 70)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0.5, 0)
+    c.Parent = w.head
+    w.line = mkRect()
+    w.line.BackgroundColor3 = ColLine
+    w.line.BackgroundTransparency = 0.35
+    Widgets[model] = w
+    return w
+end
+
+local function setWidgetVisible(w, vis)
+    w.box.Visible = vis
+    w.label.Visible = vis
+    w.hpBg.Visible = vis
+    w.hpFill.Visible = vis
+    w.head.Visible = vis
+    w.line.Visible = vis
+end
+
+local function boxTopBottom(model)
+    local head = model:FindFirstChild("Head")
+    local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("LowerTorso") or model:FindFirstChild("HumanoidRootPart")
+    if not head or not torso then return nil end
+    local top = head.Position + Vector3.new(0, 0.5, 0)
+    local bottom = torso.Position - Vector3.new(0, 2.8, 0)
+    local tp, tOn = Cam:WorldToViewportPoint(top)
+    local bp, bOn = Cam:WorldToViewportPoint(bottom)
+    if not tOn or not bOn or tp.Z <= 0 or bp.Z <= 0 then return nil end
+    return tp, bp
+end
+
+local function updateEsp()
+    if not (CFG.ESP and ESPOn) then
+        for _, w in pairs(Widgets) do setWidgetVisible(w, false) end
+        return
+    end
+    local vp = Cam.ViewportSize
+    local active = {}
+    for _, t in ipairs(Targets) do
+        if t.model and t.model.Parent and alive(t.model) then
+            local tp, bp = boxTopBottom(t.model)
+            if tp and bp then
+                local w = Widgets[t.model] or addWidget(t.model)
+                active[w] = true
+                local h = math.abs(bp.Y - tp.Y)
+                local wd = math.clamp(h * 0.45, 12, 220)
+                local c = t.isBot and ColBot or ColEnemy
+                w.stroke.Color = c
+                w.label.TextColor3 = c
+                w.head.BackgroundColor3 = c
+                w.line.BackgroundColor3 = c
+                w.box.Position = UDim2.new(0, tp.X - wd / 2, 0, tp.Y)
+                w.box.Size = UDim2.new(0, wd, 0, h)
+                local hd = t.model:FindFirstChildOfClass("Humanoid")
+                local ratio = 1
+                if hd then ratio = math.clamp(hd.Health / math.max(hd.MaxHealth, 1), 0, 1) end
+                local bx = tp.X - wd / 2 - 8
+                w.hpBg.Position = UDim2.new(0, bx, 0, tp.Y)
+                w.hpBg.Size = UDim2.new(0, 4, 0, h)
+                w.hpFill.Position = UDim2.new(0, bx, 0, tp.Y + h - h * ratio)
+                w.hpFill.Size = UDim2.new(0, 4, 0, math.max(h * ratio, 0))
+                local hp = hd and hd.Health or 0
+                w.label.Text = string.format("%s [%d]", t.name, math.floor(t.dist + 0.5))
+                w.label.Position = UDim2.new(0, tp.X - 100, 0, tp.Y - 20)
+                w.label.Size = UDim2.new(0, 200, 0, 18)
+                -- head dot
+                local hpPos = t.model:FindFirstChild("Head")
+                if hpPos then
+                    local sp, on = Cam:WorldToViewportPoint(hpPos.Position)
+                    if on and sp.Z > 0 then
+                        w.head.Position = UDim2.new(0, sp.X - 2, 0, sp.Y - 2)
+                        w.head.Visible = true
+                    else
+                        w.head.Visible = false
+                    end
+                end
+                -- line from bottom-center of screen to target box bottom
+                local sx, sy = vp.X * 0.5, vp.Y
+                local tx, ty = tp.X, bp.Y
+                local dx, dy = tx - sx, ty - sy
+                local len = math.sqrt(dx * dx + dy * dy)
+                if len > 4 then
+                    w.line.Position = UDim2.new(0, (sx + tx) / 2, 0, (sy + ty) / 2)
+                    w.line.AnchorPoint = Vector2.new(0.5, 0.5)
+                    w.line.Size = UDim2.new(0, len, 0, 1)
+                    w.line.Rotation = math.deg(math.atan2(dy, dx))
+                    w.line.Visible = true
+                else
+                    w.line.Visible = false
+                end
+                w.box.Visible = true
+                w.label.Visible = true
+                w.hpBg.Visible = true
+                w.hpFill.Visible = true
+            else
+                local w = Widgets[t.model]
+                if w then setWidgetVisible(w, false) end
+            end
+        end
+    end
+    for model, w in pairs(Widgets) do
+        if not active[w] then setWidgetVisible(w, false) end
+    end
+end
+
+local function aimActive()
+    if Genv.__VobloxVWForceAim == true then return true end
+    return AimToggle or UIS:IsKeyDown(CFG.HoldAimKey) or (CFG.UseRmb and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2))
+end
+
+local function updateFov()
+    if not FovRing then return end
+    local aimOn = aimActive()
+    FovRing.Visible = ShowFov and (aimOn or CFG.ESP)
+    if FovRing.Visible then
+        local d = CFG.Fov * 2
+        FovRing.Size = UDim2.fromOffset(d, d)
+        FovRing.Position = UDim2.new(0.5, 0, 0.5, 0)
+        FovRing.AnchorPoint = Vector2.new(0.5, 0.5)
+    end
+end
+
+local function updateStatus()
+    if not StatusLabel then return end
+    local aimOn = aimActive()
+    StatusLabel.Text = string.format(
+        "Voblox VW | %s | ESP %s | AIM %s | targets %d | %s",
+        CFG.SilentAim and "SILENT" or "normal",
+        (CFG.ESP and ESPOn) and "ON" or "OFF",
+        aimOn and "ON" or "OFF",
+        #Targets,
+        Ffa and "FFA" or "TEAM"
+    )
+end
+
+local function onInput(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == CFG.ESPKey then
+        ESPOn = not ESPOn
+    elseif input.KeyCode == CFG.AimKey then
+        AimToggle = not AimToggle
+    elseif input.KeyCode == CFG.FovKey then
+        ShowFov = not ShowFov
+    end
+end
+
+local function onRender(dt)
+    if Stopped then return end
+    if Cam ~= workspace.CurrentCamera then Cam = workspace.CurrentCamera end
+    if not Cam then return end
+    updateTeamState()
+    Targets = buildTargets()
+    updateEsp()
+    updateFov()
+    updateStatus()
+    local aimOn = aimActive()
+    if CFG.Aimbot and aimOn then
+        local t = pickNearestTarget(Cam.CFrame.Position)
+        CurrentTarget = t
+        if t then
+            local goal = CFrame.lookAt(Cam.CFrame.Position, aimPointOf(t, Cam.CFrame.Position))
+            local smooth = math.clamp(CFG.Smooth, 0, 1)
+            if smooth >= 0.999 then
+                Cam.CFrame = goal
+            else
+                local alpha = math.clamp(smooth * dt * 60, 0.02, 1)
+                Cam.CFrame = Cam.CFrame:Lerp(goal, alpha)
+            end
+        end
+    else
+        CurrentTarget = nil
+    end
+end
+
+-- ---------------- VoxelWars hooks ----------------
+local function firing()
+    return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+end
+
+
+local function redirectActive()
+    return CFG.SilentAim and (firing() or aimActive())
+end
+
+local function redirectDir(origin, fallbackDir)
+    if not redirectActive() then return fallbackDir, nil end
+    local t = pickNearestTarget(origin)
+    if not t then return fallbackDir, nil end
+    local aim = aimPointOf(t, origin)
+    local d = aim - origin
+    if d.Magnitude < 0.01 then return fallbackDir, nil end
+    if not SilentLogged then
+        SilentLogged = true
+        log("silent aim active on", t.name)
+    end
+    return d.Unit, t
+end
+
+local function installHooks()
+    local RS = game:GetService("ReplicatedStorage")
+    local voxel = RS:FindFirstChild("Voxel")
+    local waited = 0
+    while not voxel and waited < 300 and not Stopped do
+        task.wait(0.1)
+        waited += 1
+        voxel = RS:FindFirstChild("Voxel")
+    end
+    if not voxel then
+        log("Voxel folder not found, hooks not installed")
+        return
+    end
+    local names = { "GunRecoil", "Ballistics", "HitPredict" }
+    local mods = {}
+    for _, name in ipairs(names) do
+        local m = voxel:FindFirstChild(name)
+        waitSkip = 0
+        while not m and waitSkip < 100 and not Stopped do
+            task.wait(0.1)
+            waitSkip += 1
+            m = voxel:FindFirstChild(name)
+        end
+        if m then
+            local ok, res = pcall(require, m)
+            if ok then mods[name] = res end
+        end
+    end
+    local GR, BAL, HP = mods.GunRecoil, mods.Ballistics, mods.HitPredict
+    if GR and type(GR.spreadDir) == "function" then
+        local origSpread = GR.spreadDir
+        GR.spreadDir = function(s, d, k, x)
+            local r = origSpread(s, d, k, x)
+            local origin = Cam.CFrame.Position
+            local nr, t = redirectDir(origin, r)
+            return t and nr or r
+        end
+        if CFG.NoSpread then log("spread hook installed") end
+    end
+    if BAL and type(BAL.trace) == "function" then
+        local origTrace = BAL.trace
+        BAL.trace = function(a, b, c, d, e, f)
+            LastOrigin = a
+            if redirectActive() then
+                local nr, t = redirectDir(a, b)
+                if t then b = nr end
+            end
+            return origTrace(a, b, c, d, e, f)
+        end
+        log("trace hook installed")
+    end
+    if HP and type(HP.fly) == "function" then
+        local origFly = HP.fly
+        HP.fly = function(a, b, c, d, e, f, g)
+            LastOrigin = a
+            if redirectActive() then
+                local nr, t = redirectDir(a, b)
+                if t then b = nr end
+            end
+            return origFly(a, b, c, d, e, f, g)
+        end
+        log("fly hook installed")
+    end
+    log("hooks ready")
+end
+
+-- ---------------- start ----------------
 UIS.InputBegan:Connect(onInput)
-Gui=Instance.new("ScreenGui")
-Gui.Name="VW"
-Gui.ResetOnSpawn=false
-Gui.IgnoreGuiInset=true
-GuiOK=false
-if CoreGui then GuiOK=pcall(function() Gui.Parent=CoreGui end) end
-if not GuiOK then local pg=LP:FindFirstChild("PlayerGui") if not pg then pg=LP:WaitForChild("PlayerGui",5) end if pg then Gui.Parent=pg end end
-function aimCFrame(part)
- return CFrame.lookAt(Cam.CFrame.Position,part.Position)
+
+Gui = Instance.new("ScreenGui")
+Gui.Name = "VobloxVW"
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = true
+local guiOk = pcall(function() Gui.Parent = game:GetService("CoreGui") end)
+if not guiOk then
+    local pg = LP:FindFirstChild("PlayerGui")
+    if pg then
+        pcall(function() Gui.Parent = pg end)
+    end
 end
-function dbgVec(v)
- return math.floor(v.X*100)..","..math.floor(v.Y*100)..","..math.floor(v.Z*100)
-end
-function dbgPre(t,cf)
- if Dbg<4 then dbgPrint(t,cf) end
-end
-function dbgPrint(t,cf)
- Dbg=Dbg+1
- print("[DP]",t.name,dbgVec(SavedCF.LookVector),dbgVec(cf.LookVector))
-end
-function saveAndAim(t,p)
- SavedCF=Cam.CFrame
- local cf=aimCFrame(p)
- dbgPre(t,cf)
- Cam.CFrame=cf
-end
-function aimAtTarget(t)
- local p=getPart(t.model)
- if p then saveAndAim(t,p) end
-end
-function silentAim()
- local t=pickTarget()
- if t then aimAtTarget(t) end
-end
-function scanTargets()
- Targets=collect()
-end
-function firing()
- return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-end
-function doSilent()
- return
-end
-function preAim(dt)
- updateCam()
- if not Cam then return end
- scanTargets()
- doSilent()
-end
-function dbgRS()
- if Dbg>=4 then return end
- print("DR",dbgVec(Cam.CFrame.LookVector),dbgVec(SavedCF.LookVector))
-end
-function restoreRS()
- if not SavedCF then return end
- dbgRS()
- Cam.CFrame=SavedCF
- SavedCF=nil
-end
-function postAim(dt)
- drawAll()
- updateFov()
-end
-function bindPre()
- RunService:BindToRenderStep("vw_pre",200.5,preAim)
-end
-function bindPost()
- RunService:BindToRenderStep("vw_post",2000,postAim)
-end
-function bindFrame()
- bindPre()
- bindPost()
-end
-function startRS()
- RunService.RenderStepped:Connect(restoreRS)
-end
-function getTargetPart()
- if not (Locked and CFG.Aimbot) then return end
- local t=pickTarget()
- if t then return t,getAimPart(t) end
-end
-function partName(t)
- local p=t.aimPart
- if p then return p.Name end
- return "?"
-end
-function logAim(tag,t,b,w)
- Dbg=Dbg+1
- print(tag,t.name,partName(t),dbgVec(b),dbgVec(w))
-end
-function useDir(tag,o,b)
- local t,p=getTargetPart()
- if not p then return b end
- local w=(leadPos(p,o)-o).Unit
- logAim(tag,t,b,w)
- return w
-end
-function HPF(a,b,c,d,e,f,g)
- LastOrigin=a
- b=useDir("[HP]",a,b)
- return HPFLY(a,b,c,d,e,f,g)
-end
-function BTF(a,b,c,d,e,f)
- LastOrigin=a
- b=useDir("[BT]",a,b)
- return BTRACE(a,b,c,d,e,f)
-end
-function SDF(s,d,k,x)
- local r=SDORIG(s,d,k,x)
- local o=LastOrigin or Cam.CFrame.Position
- return useDir("[SD]",o,r)
-end
-function hcOn(...)
- if Dbg<200 then Dbg=Dbg+1 print("[HC]",...) end
-end
-function dumpAttr(tag,o)
- if not o then return end
- for k,v in pairs(o:GetAttributes()) do print("[AT]",tag,k,tostring(v)) end
-end
-function dbgTeam(m)
- print("[BOT]",m.Name,"team",tostring(botTeam(m)))
-end
-function dbgH(m)
- local h=m:FindFirstChildOfClass("Humanoid")
- if h then dumpAttr(m.Name.."H",h) end
-end
-function dbgOne(m)
- dbgTeam(m)
- dumpAttr(m.Name,m)
- dbgH(m)
-end
-function dbgBots()
- local br=workspace.BotRigs
- if br then for _,m in ipairs(br:GetChildren()) do dbgOne(m) end end
-end
-function fallbackRS()
- RunService.RenderStepped:Connect(onFrame)
-end
-function startLoop()
- if not pcall(bindFrame) then fallbackRS() end
- startRS()
-end
-startLoop()
-makeFov()
-fillTeams()
-dbgBots()
-V=game:GetService("ReplicatedStorage").Voxel
-GR=require(V.GunRecoil)
-BAL=require(V.Ballistics)
-HP=require(V.HitPredict)
-SDORIG=GR.spreadDir
-BTRACE=BAL.trace
-HPFLY=HP.fly
-GR.spreadDir=SDF
-BAL.trace=BTF
-HP.fly=HPF
-print("[VW] loaded silent aim+ESP; Q aim/FOV, RightShift ESP; ping",getPing())
-wait(9e9)
+
+StatusLabel = Instance.new("TextLabel")
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Font = Enum.Font.SourceSansBold
+StatusLabel.TextSize = 15
+StatusLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+StatusLabel.TextStrokeTransparency = 0.4
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatusLabel.Size = UDim2.new(0, 760, 0, 20)
+StatusLabel.Position = UDim2.new(0, 12, 0, 72)
+StatusLabel.Parent = Gui
+
+FovRing = Instance.new("Frame")
+FovRing.BackgroundTransparency = 1
+FovRing.Parent = Gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0.5, 0)
+corner.Parent = FovRing
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 1.5
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Parent = FovRing
+
+RunService:BindToRenderStep("VobloxVW", Enum.RenderPriority.Camera.Value + 1, onRender)
+task.spawn(function()
+    local ok, err = pcall(installHooks)
+    if not ok then log("hook install error:", tostring(err)) end
+end)
+log("loaded: RightShift=ESP, Q=aim toggle, V=hold aim, F=FOV, silent aim=" .. tostring(CFG.SilentAim) .. ", no-spread=" .. tostring(CFG.NoSpread) .. ", wallcheck=" .. tostring(CFG.WallCheck) .. ", nearest target, TEAM/FFA auto")

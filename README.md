@@ -145,7 +145,7 @@ copy /Y build\bin\x64\Release\VobloxV2Core.dll ..\..\bin\VobloxV2Core.dll
 
 ## Проверено
 
-- VoxelWars (`placeId=78884249003161`): свежий запуск, окно свёрнуто — `VobloxV2Loader.exe`: `Patches 240/240`, `Guard 102 hooked`, `Module ...\bin\VobloxV2Core.dll`; `VoxelWars_78884249003161.lua` → `[VW] loaded silent aim+ESP...`, `Voblox Ready`, процесс жив.
+- VoxelWars (`placeId=78884249003161`): свежий запуск, окно свёрнуто — `VobloxV2Loader.exe`: `Patches 240/240`, `Guard 102 hooked`, `Module ...\bin\VobloxV2Core.dll`; `VoxelWars_78884249003161.lua` → `[VW] spread/trace/fly hook installed`, `[VW] hooks ready`, `[VW] loaded ... wallcheck=true, nearest target, TEAM/FFA auto`, `[VW] silent aim active on ...`; ESP/цели видны в матче, процесс жив.
 - Rocore (`placeId=124079485347539`): инжект и выполнение скрипта, `Voblox Ready`, `[base] script loaded`, `[base] alive ...`; смена `place_id` вызывает автоперезапуск скрипта, процесс остаётся жив.
 
 ## Ограничения
@@ -160,6 +160,19 @@ copy /Y build\bin\x64\Release\VobloxV2Core.dll ..\..\bin\VobloxV2Core.dll
 - Код GUI/лаунчеров в этом репозитории распространяется в рамках проекта; `vendor/Engine` — GPL-3.0 (см. `vendor/Engine/LICENSE` и `LICENSE`).
 - Сторонние компоненты перечислены в [`NOTICE.md`](NOTICE.md).
 
+
+## VoxelWars — чит (ESP + ближайший aimbot + silent aim)
+
+Скрипт: `scripts/VoxelWars_78884249003161.lua`, placeId `78884249003161`.
+Порт rage-чита Rocore на движок VoxelWars (`ReplicatedStorage.Voxel`: `GunRecoil`, `Ballistics`, `HitPredict`).
+
+- **ESP:** рамка, HP-бар, имя + дистанция, линия к цели, точка головы; боты оранжевые, игроки красные.
+- **Aimbot:** `Q` — переключить, `V` (удерживать) — ближайшая по 3D-дистанции видимая цель, мгновенный снап камеры (`Smooth = 1.0`), предсказание скорости и пинга.
+- **Silent aim / rage:** хуки `GunRecoil.spreadDir`, `Ballistics.trace`, `HitPredict.fly` — направление выстрела перенаправляется в ближайшую видимую цель; без разброса (`NoSpread`).
+- **Проверка стен:** `WallCheck = true` — `workspace:Raycast` с игнором прозрачных/декоративных частей и аксессуаров; непрозрачная геометрия карты блокирует выстрел даже при `CanCollide = false`.
+- **Режимы:** авто-детект `TEAM` / `FFA` (если команд меньше двух или у игрока нет команды — все враги); боты из `workspace.BotRigs` учитываются, союзники игнорируются.
+- **Клавиши:** `RightShift` — ESP, `Q` — aimbot вкл/выкл, `V` — aimbot (удерживать), `F` — FOV-круг. `B` — магазин игры, не затрагивается.
+- Настройки в `CFG`: `Fov`, `Smooth`, `MaxDist`, `BulletSpeed`, `Prediction`, `WallCheck`, `SilentAim`, `NoSpread`, `UseRmb`, `ForceFfa`, `IncludeBots`.
 
 ## Rocore — чит (ESP + aimbot + FFA)
 
