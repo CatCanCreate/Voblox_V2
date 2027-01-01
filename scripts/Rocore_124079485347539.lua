@@ -410,46 +410,23 @@ end
 
 local function pickSilentTarget(targets, origin)
     if not Cam then return nil end
-    local vp = Cam.ViewportSize
-    local limit = CFG.SilentAimFov
-    local fovPx = fovRadiusPx() * (limit / math.max(CFG.Fov, 1))
     local best, bestD = nil, math.huge
     for _, t in ipairs(targets) do
         if t.dist <= CFG.MaxDist and visibleTarget(t.part, t.model, origin) then
-            local p, on = Cam:WorldToViewportPoint(t.part.Position)
-            if p.Z > 0 and (limit >= 360 or screenDist(t.part) <= fovPx) then
-                local dx, dy = p.X - vp.X * 0.5, p.Y - vp.Y * 0.5
-                local d = math.sqrt(dx * dx + dy * dy)
-                if d < bestD then best, bestD = t, d end
-            end
+            if t.dist < bestD then best, bestD = t, t.dist end
         end
     end
     return best
 end
 
+-- Always pick the nearest visible enemy by 3D distance (no sticky/FOV lock).
 local function pickTarget(targets, vp, fovPx)
     local best, bestD = nil, math.huge
-    local function consider(t)
-        local d = screenDist(t.part)
-        if not d then return end
-        if d <= fovPx and t.dist <= CFG.MaxDist and visibleTarget(t.part, t.model) then
-            if d < bestD then
-                best, bestD = t, d
-            end
+    for _, t in ipairs(targets) do
+        if t.dist <= CFG.MaxDist and visibleTarget(t.part, t.model) then
+            if t.dist < bestD then best, bestD = t, t.dist end
         end
     end
-    if AimTarget and AimTarget.model and alive(AimTarget.model) then
-        for _, t in ipairs(targets) do
-            if t.model == AimTarget.model then
-                local d = screenDist(t.part)
-                if d and d <= fovPx * 1.4 and t.dist <= CFG.MaxDist then
-                    return t
-                end
-                break
-            end
-        end
-    end
-    for _, t in ipairs(targets) do consider(t) end
     return best
 end
 
