@@ -97,14 +97,17 @@ end
 local function refreshPlayers()
     TargetMap = {}
     NameMap = {}
-    local team = LP.Team and LP.Team.TeamColor or LP.TeamColor
-    MyTeam = team
+    local myTeamObj = (LP.Team and not LP.Neutral) and LP.Team or nil
+    MyTeam = myTeamObj and myTeamObj.Name or nil
     MyName = LP.Name
     MyDisplay = tostring(LP.DisplayName or LP.Name)
+    local gameNode = game:GetService("ReplicatedStorage"):FindFirstChild("Game")
+    local gunGame = gameNode ~= nil and gameNode:GetAttribute("GunGame") == true
     local teams = {}
     local teamCount = 0
     for _, p in ipairs(Players:GetPlayers()) do
-        local tm = p.Team and p.Team.TeamColor or p.TeamColor
+        local teamObj = (p.Team and not p.Neutral) and p.Team or nil
+        local tm = teamObj and teamObj.Name or nil
         if tm and not teams[tm] then
             teams[tm] = true
             teamCount = teamCount + 1
@@ -118,8 +121,8 @@ local function refreshPlayers()
             end
         end
     end
-    -- FFA: teams are absent, all on one team, or forced by CFG.ForceFfa.
-    Ffa = CFG.ForceFfa or teamCount < 2 or MyTeam == nil
+    -- Rocore logic: Neutral / no Team / GunGame => FFA (everyone is an enemy).
+    Ffa = CFG.ForceFfa or MyTeam == nil or gunGame or teamCount < 2
 end
 
 local function resolveInfo(m, h)
