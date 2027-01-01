@@ -14,7 +14,7 @@ local CFG = {
     TeamCheck = true,
     Prediction = true,
     BulletSpeed = 1200,
-    WallCheck = false,
+    WallCheck = true,
     SilentAim = true,
     SilentAimFov = 360,
     NoSpread = true,
@@ -31,6 +31,7 @@ Genv.__VobloxRxStop = function() Stopped = true end
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
 local LP = Players.LocalPlayer
 local Cam = workspace.CurrentCamera
 for _, container in ipairs({ game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }) do
@@ -343,17 +344,54 @@ local function screenDist(part)
     return math.sqrt(dx * dx + dy * dy), p
 end
 
-local function visibleTarget(part, model)
+local function isBodyPart(inst)
+    local parent = inst and inst.Parent
+    return parent ~= nil and parent:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+local function blocksSight(inst)
+    if not inst then return false end
+    if CollectionService:HasTag(inst, "NoCollide") then return false end
+    if CollectionService:HasTag(inst, "Solid") then
+        return not CollectionService:HasTag(inst, "Pierce")
+    end
+    if inst.Name == "HumanoidRootPart" then return false end
+    local parent = inst.Parent
+    if parent ~= nil and parent:IsA("Accoutrement") then return false end
+    if inst.Transparency >= 1 then return false end
+    if not inst.CanCollide and not isBodyPart(inst) then return false end
+    return true
+end
+
+local function visibleTarget(part, model, origin)
     if not CFG.WallCheck then return true end
-    local camPos = Cam.CFrame.Position
-    local dir = part.Position - camPos
-    if dir.Magnitude < 1 then return true end
+    origin = origin or Cam.CFrame.Position
+    local targetPos = part.Position
+    local dir = targetPos - origin
+    local dist = dir.Magnitude
+    if dist < 1 then return true end
+    local unit = dir / dist
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { LP.Character, model }
-    local hit = workspace:Raycast(camPos, dir, params)
-    if hit and hit.Instance and hit.Instance ~= part then
-        return hit.Distance >= dir.Magnitude - 1
+    params.IgnoreWater = true
+    params.FilterDescendantsInstances = { LP.Character, model, Cam }
+    local pos = origin
+    local remaining = dist
+    for _ = 1, 16 do
+        local hit = workspace:Raycast(pos, unit * remaining, params)
+        if not hit or not hit.Instance then return true end
+        if hit.Instance == part then return true end
+        if blocksSight(hit.Instance) then
+            local d = hit.Distance or remaining
+            return d >= remaining - 0.75
+        end
+        local filt = params.FilterDescendantsInstances
+        table.insert(filt, hit.Instance)
+        params.FilterDescendantsInstances = filt
+        local step = ((hit.Position or pos) - pos).Magnitude + 0.05
+        if step >= remaining then return true end
+        pos = (hit.Position or pos) + unit * 0.05
+        remaining -= step
     end
     return true
 end
@@ -370,14 +408,14 @@ local function aimPointOf(t, camPos)
     return p
 end
 
-local function pickSilentTarget(targets)
+local function pickSilentTarget(targets, origin)
     if not Cam then return nil end
     local vp = Cam.ViewportSize
     local limit = CFG.SilentAimFov
     local fovPx = fovRadiusPx() * (limit / math.max(CFG.Fov, 1))
     local best, bestD = nil, math.huge
     for _, t in ipairs(targets) do
-        if t.dist <= CFG.MaxDist and visibleTarget(t.part, t.model) then
+        if t.dist <= CFG.MaxDist and visibleTarget(t.part, t.model, origin) then
             local p, on = Cam:WorldToViewportPoint(t.part.Position)
             if p.Z > 0 and (limit >= 360 or screenDist(t.part) <= fovPx) then
                 local dx, dy = p.X - vp.X * 0.5, p.Y - vp.Y * 0.5
@@ -509,7 +547,7 @@ local function installSilentAim()
             if not CFG.SilentAim or not Cam then return cf end
             if not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return cf end
             local targets = getTargets()
-            local t = pickSilentTarget(targets)
+            local t = pickSilentTarget(targets, cf.Position)
             if not t then return cf end
             local pos = aimPointOf(t, cf.Position)
             if not silentLogged then

@@ -154,4 +154,4 @@ copy /Y build\bin\x64\Release\VobloxV2Core.dll ..\..\bin\VobloxV2Core.dll
 - **Silent aim / rage:** на выстреле (ЛКМ) хук `WeaponControlService.muzzleCFrame` подменяет `muzzleCFrame` на `CFrame.lookAt(muzzle.Position, цель)`, а `Ballistics.spread` возвращает `LookVector` — пуля летит точно в цель без разброса и без видимого движения камеры.
 - Клавиши: `RightShift` — ESP, `V`/`ПКМ` — aimbot (удерживать), `F` — FOV-круг.
 - **Все против всех (FFA):** определяется автоматически — если команд нет, все игроки в одной команде или у LocalPlayer нет команды, team-check отключается, целями становятся все, кроме себя. В командном режиме (ALPHA/BRAVO) союзники игнорируются.
-- Настройки в `CFG`: `Fov`, `Smooth` (по умолчанию `1.0` — мгновенный rage-снап), `MaxDist`, `Prediction`, `BulletSpeed`, `WallCheck`, `SilentAim`, `SilentAimFov`, `NoSpread`, `ForceFfa`, `AimKey`.
+- Настройки в `CFG`: `Fov`, `Smooth` (по умолчанию `1.0` — мгновенный rage-снап), `MaxDist`, `Prediction`, `BulletSpeed`, `WallCheck` (по умолчанию `true` — не стреляет через стены), `SilentAim`, `SilentAimFov`, `NoSpread`, `ForceFfa`, `AimKey`.
